@@ -1,0 +1,21 @@
+{
+  "frozen_on": "2026-11-30, before the test file was opened for scoring",
+  "folds": "expanding window; validation blocks 2012-02-01 .. 2012-08-06 in 5 blocks of 37 days (last block to end)",
+  "clip_predictions_at_zero": true,
+  "A": {"model": "OLS on 12 standardized inputs"},
+  "B": {"model": "ridge, one-hot hr/weekday/mnth/season/weathersit + 7 standardized", "lambda": 0.0001},
+  "B+": {"model": "ridge, B with hr replaced by hr x workingday", "lambda": 0.0001},
+  "logB+": {"model": "ridge on log1p(cnt), B+ inputs, expm1 back", "lambda": 21.54434690031882},
+  "MLP_common": {"hidden": [64, 64], "activation": "relu", "optimizer": "adam", "lr": 0.001, "batch": 256,
+                 "alpha_grid": [1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1.0, 10.0],
+                 "early_stopping": "last 10% of training window in time order, patience 20, max 300 epochs; then refit on full window for best epoch count",
+                 "seeds": [0, 1, 2, 3, 4]},
+  "C": {"inputs": "as A", "target": "raw", "alpha": 0.1, "val_mae": 53.9},
+  "C+": {"inputs": "as B", "target": "raw", "alpha": 0.01, "val_mae": 56.0},
+  "logC": {"inputs": "as A", "target": "log1p", "alpha": 0.1, "val_mae": 54.7},
+  "logC+": {"inputs": "as B", "target": "log1p", "alpha": 1.0, "val_mae": 49.1},
+  "MLP_star": "logC+ (best of four MLPs by validation MAE)",
+  "reporting_rules": ["G = (MAE_A - MAE_model)/(MAE_A - MAE_MLP*) for B, B+, logB+; reported uncapped if > 1",
+                      "if the 95% interval of MAE_A - MAE_MLP* contains 0, report only paired differences",
+                      "paired whole-day block bootstrap, 5000 replicates, one MLP seed drawn per replicate; 7-day blocks as sensitivity"]
+}
