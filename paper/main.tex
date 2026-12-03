@@ -1,0 +1,197 @@
+\documentclass{article}
+\PassOptionsToPackage{numbers,sort&compress}{natbib}
+\usepackage[preprint]{neurips_2026}
+\usepackage[T1]{fontenc}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\mae}{\operatorname{MAE}}
+\newcommand{\mlpstar}{\mathrm{MLP}^{*}}
+\newcommand{\model}[1]{\textup{#1}}
+
+\title{How Much of Linear Regression's Gap to an MLP Does One-Hot Encoding Close?\\[2pt]
+\large Evidence from Hourly Bike-Sharing Demand}
+\author{Xin Tu \qquad Ray Lin\\
+\normalfont Preliminary Video: [Link to be added]\\
+ESE 5420 Final Project\\
+\href{https://github.com/DukeRay-Lin/F26ESE5420_Data_science}{Project code and results}}
+\hypersetup{pdftitle={How Much of Linear Regression's Gap to an MLP Does One-Hot Encoding Close?},
+pdfauthor={Xin Tu and Ray Lin}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We study how much of the test error gap between ordinary least squares (OLS) and a multilayer perceptron (MLP) can be closed by changing a linear model's input representation and target. Using hourly rentals from the UCI Bike Sharing Dataset, we compare eight models with five expanding-window validation folds and a chronological test period. Relative to OLS and the MLP selected on validation, one-hot ridge closes 41.25\% of the test MAE gap. Replacing the hour indicators with hour-by-working-day indicators raises the cumulative share to 62.84\%, and fitting this model on the log-count scale raises it to 95.25\%. The log-scale ridge model trails the selected MLP by 4.57 bikes/hour (paired day-block 95\% interval [0.41, 7.99]). The seven-day sensitivity interval is [0.014, 7.432], with a lower endpoint close to zero. These estimates compare complete configurations. The OLS-to-ridge step changes both encoding and regularization. The results show how far a structured linear model can narrow the gap on this test period.
+\end{abstract}
+
+\section{Introduction}
+Bike-share operators use hourly demand estimates to plan rebalancing and staffing. Daily rental patterns include morning and evening peaks, which a flexible model such as an MLP can learn from numeric inputs. In an additive linear model, treating hour as a number imposes a constant slope across the day. Hour indicators allow a separate effect at each hour, and calendar and weather indicators provide the same flexibility for other categorical inputs.
+
+We ask how much of linear regression's gap to an MLP can be closed with one-hot inputs. The four core configurations cross model family (linear or MLP) with representation (standardized numbers or categorical indicators with standardized numeric inputs). The linear contrast also introduces ridge regularization. We then expand the comparison to ask what the linear model gains from making the hourly pattern depend on working-day status and from fitting on the log scale. We evaluate the log target in both MLP representations as well. This design compares eight practical configurations and measures their differences on common test hours. Two simple mean predictors provide context for the baseline.
+
+\section{Related Work}
+\citet{fanaee} introduced the dataset in a study of event detection. Benchmarks on tabular datasets show that deep learning does not consistently outperform simpler alternatives, particularly tree ensembles \citep{grinsztajn,shwartz}. Our comparison focuses on linear models and MLPs, where calendar indicators can be used to examine the role of representation. Calendar and hourly interactions have also been used in multiple linear regression for electricity demand \citep{hong}. Chronological validation preserves the direction of prediction under temporal change \citep{bergmeir}. We use paired block resampling to account for dependence among errors within a day and assess sensitivity to longer blocks \citep{efron,kun}.
+
+\section{Data}
+The hourly file from the UCI Bike Sharing Dataset \citep{uci} contains 17,379 observations and 17 columns from January 1, 2011 to December 31, 2012. It records system-wide Capital Bikeshare rentals in Washington, D.C., and is distributed under CC BY 4.0. The target is \texttt{cnt}, the right-skewed hourly rental count (range 1--977, median 142). Annual mean demand rose from 143.8 bikes/hour in 2011 to 234.7 in 2012. We train on the 13,891 hours through August 6, 2012 and test on the 3,488 hours from August 7 through December 31, 2012 (147 calendar days).
+
+The 12 inputs are season, year, month, hour, holiday, weekday, working day, weather type, temperature, apparent temperature, humidity, and wind speed. We exclude \texttt{instant} and date identifiers from predictors and retain dates as evaluation metadata. We exclude \texttt{casual} and \texttt{registered}, whose sum is exactly the target. The three observations with weather type 4 are mapped to type 3. The observed rows have no missing cells. The 165 absent hourly timestamps are left unfilled.
+
+\section{Method}
+\begin{table}[t]
+\centering
+\caption{Model configurations. B is the course baseline. Count means training on the untransformed rental count. The MLP architecture is shared, and the number of training epochs is selected separately for each fit.}
+\label{tab:models}
+\begin{tabular}{@{}lllll@{}}
+\toprule
+Model & Estimator & Representation & Target & Penalty \\
+\midrule
+A       & OLS   & 12 standardized inputs        & Count      & --- \\
+B       & Ridge & Five one-hot, seven numeric   & Count      & $\lambda=10^{-4}$ \\
+B+      & Ridge & B with hour-by-workday levels & Count      & $\lambda=10^{-4}$ \\
+log-B+  & Ridge & As B+                         & $\log(1+y)$ & $\lambda=21.5443$ \\
+C       & MLP   & As A                          & Count      & $\alpha=0.1$ \\
+C+      & MLP   & As B                          & Count      & $\alpha=0.01$ \\
+log-C   & MLP   & As A                          & $\log(1+y)$ & $\alpha=0.1$ \\
+log-C+  & MLP   & As B                          & $\log(1+y)$ & $\alpha=1$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Linear models.}
+Model A fits OLS with an intercept on the 12 standardized columns. Model B one-hot encodes hour, weekday, month, season, and weather type. For the full training vocabulary this gives 50 indicator columns and seven standardized numeric columns, including binary calendar fields. B+ replaces the 24 hour columns with the 48 levels of hour crossed with working day, yielding 81 columns in total. The numeric working-day predictor is retained. Unseen categories are encoded as zeros in the corresponding indicator block. Ridge \citep{hoerl} minimizes
+\begin{equation}
+  \sum_i (z_i-\beta_0-x_i^\top\beta)^2+\lambda\lVert\beta\rVert_2^2 ,
+\end{equation}
+with an unpenalized intercept. A uses $\lambda=0$. For A, B and B+, $z_i=y_i$. An additive count model applies a fixed increment to low- and high-demand hours for the same change in an additive covariate. Model log-B+ uses $z_i=\log(1+y_i)$, which makes the implied changes multiplicative on the $1+y$ scale. Its inverse prediction is $\exp(\widehat z)-1$. Ridge penalties are searched over 25 logarithmically spaced values from $10^{-4}$ through $10^{4}$.
+
+\paragraph{MLPs.}
+All four MLPs have two 64-unit ReLU hidden layers. With $h_0=x$ and $h_\ell=\max(0,W_\ell h_{\ell-1}+b_\ell)$ for $\ell=1,2$, the output is $w_3^\top h_2+b_3$. They minimize squared error on the standardized training target with an $L_2$ penalty on the weights. We use Adam \citep{kingma} with learning rate $10^{-3}$, batch size 256, and seeds 0--4. The seven candidate $\alpha$ values run from $10^{-5}$ to $10$ in powers of ten. We choose the epoch count separately for each fit and seed using the last 10\% of the training window in chronological order, monitoring MSE on the chosen target scale with a patience of 20 and a maximum of 300 epochs \citep{prechelt}. Preprocessing and target standardization for this step are fitted on the earlier 90\%. We then refit from initialization for the selected number of epochs on the entire training window, with preprocessing and target moments refitted on that window. Predictions undo target standardization first and apply $\exp(\widehat z)-1$ for the log models.
+
+\section{Experimental Setup}
+\paragraph{Expanding-window validation.}
+Each of five validation blocks uses all earlier training rows. The blocks span February 1 to August 6, 2012, with four 37-day blocks and one 40-day block. The first fold trains on all of 2011 and January 2012, exposing the models to all months, seasons and both year values. The training windows contain 9,386 to 12,931 observations. Together the validation blocks contain 4,505 observations. All learned scaling, target moments and category vocabularies are fitted within the relevant training subset. The earlier checkpoint used a different validation period and is a separate experiment.
+
+\paragraph{Selection and reporting.}
+For each penalty setting, we compute count-scale MAE before prediction clipping and give the five folds equal weight. MLP searches also average across seeds. The selected MLP penalties yield selection MAEs of 53.85 (C), 56.04 (C+), 54.68 (log-C), and 49.10 (log-C+). For the reported CV comparison, we clip predictions at zero and pool the out-of-fold hourly errors before averaging the MLP seed scores. This reporting rule selects log-C+ as $\mlpstar$. The final evaluation script reads the recorded penalties, refits on all 13,891 training hours and scores the held-out period. The available records reproduce this separation of selection and scoring but do not establish when the test period was first scored historically. Final predictions are clipped to zero. Clipping changes 0.03--3.4\% of predictions for the count-scale fitted models and none for the log models. The two reference predictors use the training mean and the training mean conditional on hour of day.
+
+\paragraph{Test metric and uncertainty.}
+We score clipped count predictions with $\mae=n^{-1}\sum_{i=1}^{n}|y_i-\widehat y_i|$ in bikes/hour. Each MLP point estimate averages five per-seed MAEs. We obtain nominal 95\% percentile intervals from 5,000 paired bootstrap replicates. Every replicate draws whole days with replacement and scores all configurations on the same observed hours, retaining each sampled day's observed row count. For each MLP we independently draw one of its five fitted seeds per replicate. The intervals therefore include variation across days and across single fitted seeds. They are conditional on the fitted configurations and do not repeat training or selection. The sensitivity analysis samples 21 fixed, non-overlapping seven-day blocks anchored at the beginning of the 147-day test period. Validation resampling is stratified by fold. We additionally summarize hourly absolute errors and monthly signed residuals (actual minus predicted).
+
+\paragraph{Gap closed.}
+Given the validation-selected reference $\mlpstar$, a configuration $L\in\{\model{B},\model{B+},\model{log-B+}\}$ closes the fraction
+\begin{equation}
+G_L=\frac{\mae_{\model{A}}-\mae_L}{\mae_{\model{A}}-\mae_{\mlpstar}} .
+\label{eq:gap}
+\end{equation}
+A value of zero gives A's MAE and a value of one gives the reference MAE. We compute ratios and differences within each bootstrap replicate. The recorded reporting rule leaves ratios above one uncapped and reports only differences if the denominator interval includes zero. Neither condition applies to the test point estimates and denominator interval. The arithmetic decomposition is
+\begin{equation}
+\begin{aligned}
+\mae_{\model{A}}-\mae_{\mlpstar}
+={}&(\mae_{\model{A}}-\mae_{\model{B}})+(\mae_{\model{B}}-\mae_{\model{B+}})\\
+ &+(\mae_{\model{B+}}-\mae_{\model{log-B+}})+(\mae_{\model{log-B+}}-\mae_{\mlpstar}).
+\end{aligned}
+\label{eq:decomp}
+\end{equation}
+Each term is a comparison of the corresponding fitted configurations.
+
+\section{Results}
+\begin{table}[t]
+\centering
+\caption{Reported pooled CV and held-out test MAE (bikes/hour) and nominal 95\% day-block intervals. MLP point estimates average five seed MAEs. Test seed SD is the sample standard deviation across those five values.}
+\label{tab:mae}
+\begin{tabular}{@{}lrr rrr@{}}
+\toprule
+ & \multicolumn{2}{c}{Validation (4,505 hours)} & \multicolumn{3}{c}{Test (3,488 hours)} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+Model & MAE & Day-block CI & MAE & Day-block CI & Seed SD \\
+\midrule
+Training mean & $168.14$ & $[163.54,\,172.45]$ & $174.97$ & $[167.87,\,181.88]$ & --- \\
+Hour mean & $111.10$ & $[106.89,\,115.45]$ & $113.68$ & $[107.35,\,120.01]$ & --- \\
+A & $133.96$ & $[130.98,\,136.91]$ & $138.41$ & $[133.85,\,142.99]$ & --- \\
+B (baseline) & $93.90$ & $[91.21,\,96.72]$ & $98.77$ & $[94.39,\,103.35]$ & --- \\
+B+ & $73.75$ & $[71.03,\,76.43]$ & $78.02$ & $[74.09,\,82.07]$ & --- \\
+log-B+ & $61.91$ & $[56.81,\,67.35]$ & $46.87$ & $[43.89,\,50.24]$ & --- \\
+C & $53.45$ & $[47.11,\,60.08]$ & $51.50$ & $[47.02,\,56.11]$ & $2.18$ \\
+C+ & $55.63$ & $[46.22,\,66.29]$ & $46.95$ & $[39.84,\,51.77]$ & $3.15$ \\
+log-C & $54.63$ & $[47.81,\,61.57]$ & $52.52$ & $[46.87,\,58.58]$ & $3.06$ \\
+log-C+ ($\mlpstar$) & $49.05$ & $[41.14,\,58.39]$ & $42.30$ & $[38.92,\,46.45]$ & $1.30$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{table}[t]
+\centering
+\caption{Paired MAE differences (bikes/hour) and cumulative gap closed (\%). Negative MAE differences favor the first model. Intervals are 95\% percentile intervals on test. Validation point estimates use the pooled CV predictions.}
+\label{tab:diff}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Comparison & Test & Day-block CI & Seven-day CI & Validation \\
+\midrule
+B $-$ A & $-39.65$ & $[-43.33,\,-35.78]$ & $[-43.38,\,-35.00]$ & $-40.06$ \\
+B+ $-$ B & $-20.75$ & $[-23.63,\,-18.02]$ & $[-24.58,\,-16.43]$ & $-20.15$ \\
+log-B+ $-$ B+ & $-31.15$ & $[-34.97,\,-27.25]$ & $[-37.66,\,-24.28]$ & $-11.84$ \\
+log-B+ $-$ log-C+ & $4.57$ & $[0.41,\,7.99]$ & $[0.014,\,7.432]$ & $12.85$ \\
+log-B+ $-$ C+ & $-0.09$ & $[-5.18,\,7.22]$ & $[-6.58,\,7.53]$ & $6.28$ \\
+C+ $-$ C & $-4.55$ & $[-12.93,\,1.18]$ & $[-13.27,\,1.60]$ & $2.18$ \\
+log-C+ $-$ log-C & $-10.22$ & $[-16.49,\,-4.06]$ & $[-17.77,\,-3.08]$ & $-5.58$ \\
+log-C $-$ C & $1.02$ & $[-5.84,\,8.26]$ & $[-7.11,\,9.48]$ & $1.18$ \\
+A $-$ log-C+ & $96.11$ & $[90.00,\,101.78]$ & $[84.89,\,105.90]$ & $84.91$ \\
+\midrule
+$G_{\model{B}}$ (\%) & $41.25$ & $[37.91,\,44.67]$ & $[38.23,\,44.88]$ & $47.18$ \\
+$G_{\model{B+}}$ (\%) & $62.84$ & $[59.56,\,66.46]$ & $[56.95,\,69.22]$ & $70.91$ \\
+$G_{\model{log-B+}}$ (\%) & $95.25$ & $[91.85,\,99.56]$ & $[92.38,\,99.99]$ & $84.86$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{How much of the gap closes?}
+A trails the validation-selected log-C+ by 96.11 bikes/hour on test. The course baseline B closes 41.25\% of the gap, B+ closes 62.84\%, and log-B+ closes 95.25\% (Tables~\ref{tab:mae} and~\ref{tab:diff}). The successive improvements account for 41.25, 21.59 and 32.41 percentage points of the original gap. All three adjacent differences favor the more structured configuration under both block lengths. B improves on the hour-mean reference by 14.91 bikes/hour, while A has 24.73 higher MAE than that reference.
+
+\paragraph{The remaining gap and the MLP contrasts.}
+Log-B+ trails log-C+ by 4.57 bikes/hour, about 11\% of log-C+'s test MAE. The day-block interval is [0.41, 7.99] and the seven-day interval is [0.014, 7.432]. The latter is close to zero, so evidence about the sign of the remaining gap is sensitive to block resampling. Log-B+ and count-scale C+ have similar point estimates, with a difference of $-0.09$ bikes/hour and a day-block interval that spans zero. That interval does not establish statistical equivalence. Encoding reduces the log-target MLP's test MAE by 10.22 bikes/hour relative to log-C. The interval for the analogous count-target contrast spans zero. Changing the target alone on numeric MLP inputs yields no clear improvement.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.78\linewidth]{../results/test/test_main.pdf}
+\caption{Held-out test MAE by input representation and configuration. Error bars are paired day-block 95\% marginal intervals with the seed sampling described in the text. The A-to-B line changes both representation and regularization. Table~\ref{tab:diff} gives the intervals for paired contrasts.}
+\label{fig:main}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{../results/test/test_hour_month.pdf}
+\caption{Held-out hourly MAE (left) and monthly mean residual, actual minus predicted (right), in bikes/hour. MLP summaries average across five seeds. The plot omits log-C. The August residual uses the test hours starting August 7.}
+\label{fig:errors}
+\end{figure}
+
+\paragraph{Where the errors occur.}
+Across the six hours from 00:00 to 05:00, the mean of the hourly MAEs is about 66 for B and 64 for B+, versus 10 for log-B+ and 9 for log-C+ (Figure~\ref{fig:errors}). At 08:00 the MAE falls from 272.9 for B to 149.2 for B+ and 93.6 for log-B+, compared with 79.8 for C+ and 72.7 for log-C+. At 17:00--18:00 the log-B+ and log-C+ errors are closer (104--107 versus 101--102), while C+ is lower (83--86). These are descriptive time-of-day comparisons. The gain from the additional structure varies substantially over the day.
+
+\paragraph{Bias by month and demand growth.}
+B+ underpredicts on average from August to October, with mean residuals of 17.3 to 24.0 bikes/hour, and overpredicts in November and December (mean residuals $-11.3$ and $-29.2$). This pattern is consistent with the limitations of additive count effects as the demand level changes. Log-B+ residuals stay between $-0.5$ and 15.9 bikes/hour across the five test months. The four MLPs range from about $-32$ to $+33$ bikes/hour across months. The models show no common direction of bias across the entire test period.
+
+\paragraph{Validation versus test.}
+The MAE advantage of log-B+ over B+ is 11.8 bikes/hour in validation and 31.1 on test. Validation residuals for log-B+ are negative from May through August, ranging from roughly $-75$ to $-35$ bikes/hour. The test period includes autumn and winter, with substantially lower observed demand in November and December. Different seasonal coverage can contribute to the change in relative performance, alongside differences in the fit and training-window size. Log-B+ closes about 85\% of the validation gap and 95\% of the test gap. The percentages also depend on the reference. If C+ were used as a descriptive alternative reference on this test set, B and B+ would close about 43\% and 66\%, respectively. The primary comparison uses the validation-selected log-C+.
+
+\section{Discussion and Limitations}
+The largest improvement in the decomposition is the shift from numeric OLS to one-hot ridge. It changes both feature representation and regularization, so the 41.25\% measures the configuration change. Likewise, the move from B+ to log-B+ changes both the target scale and the selected $\lambda$. The fitted log model retains a tractable interpretation: holding other inputs fixed, a coefficient on an indicator corresponds to a multiplicative change in fitted $1+y$ relative to the comparison indicator level, on the model's unstandardized log scale. The design does not isolate the effects of encoding and regularization or identify which structures the MLP learned internally.
+
+The study covers one city, two calendar years, and one five-month test period. No validation block covers autumn. The binary year indicator cannot extrapolate a demand trend to a new year, and pooled MAE depends on the demand distribution. Weather inputs are observed for the prediction hour. An operational forecast issued earlier would require weather forecasts or covariates available at issuance, whose effect is outside this evaluation. The MLP architecture is fixed, and alternative tabular estimators such as gradient-boosted trees are outside the comparison \citep{grinsztajn}. The intervals are nominal and unadjusted for multiple comparisons. They sample fitted-model errors and individual seeds, with only 21 blocks in the seven-day analysis. Precision near zero is limited, and statistical equivalence would require a pre-specified practical margin and a corresponding test.
+
+\section{Conclusion}
+Replacing numeric OLS with one-hot ridge closes about two-fifths of the gap to the validation-selected MLP on this test period. The ridge configuration with hour-by-working-day indicators and a log target closes about 95\%, with a remaining point difference of 4.57 bikes/hour. These results quantify how far explicit structure can narrow the observed gap and where the errors remain concentrated. The residual MLP advantage is modest on this dataset, and its estimated uncertainty depends on the temporal blocking.
+
+\paragraph{Contributions.}
+Ray: data preparation, folds, models A and B, bootstrap. Xin: models B+, log-B+ and the MLPs, test evaluation, figures. Both: video and paper.
+
+\section*{Acknowledgements}
+We used Claude (Anthropic) to help write and debug code, run and check analyses, and edit text. All modelling choices are ours, and every reported number is reproduced by the code in our repository.
+
+\clearpage
+\bibliographystyle{plainnat}
+\bibliography{references}
+\end{document}
